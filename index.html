@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI-мафия</title>
+<style>
+body{font-family:sans-serif;background:#111;color:#eee;margin:0;display:flex;flex-direction:column;height:100vh}
+#top{padding:10px;background:#222;display:flex;gap:8px;align-items:center}
+#log{flex:1;overflow-y:auto;padding:10px}
+.m{margin:6px 0;padding:8px 10px;border-radius:8px;background:#1e1e1e}
+.m b{color:#7cf}
+.sys{color:#fc6;background:#2a2410}
+#bar{display:flex;gap:6px;padding:10px;background:#222}
+#inp{flex:1;padding:10px;border-radius:8px;border:0;font-size:16px}
+button{padding:10px 14px;border:0;border-radius:8px;background:#36c;color:#fff;font-size:15px}
+</style>
+</head>
+<body>
+<div id="top"><b>AI-мафия</b><button onclick="setKey()">Ключ</button><button onclick="newGame()">Новая игра</button><span id="st"></span></div>
+<div id="log"></div>
+<div id="bar"><input id="inp" placeholder="Твоё сообщение..."><button onclick="say()">Сказать</button><button onclick="nextRound()">Голосуем</button></div>
+<script>
+const NAMES=['Макс','Лиза','Борис','Аня'];
+const MODEL='gemini-2.0-flash';
+let players=[],history=[];
+const log=document.getElementById('log');
+function key(){return localStorage.getItem('gkey')||''}
+function setKey(){const k=prompt('Вставь бесплатный ключ Gemini');if(k)localStorage.setItem('gkey',k.trim())}
+function add(who,txt,cls){const d=document.createElement('div');d.className='m '+(cls||'');d.innerHTML=(who?'<b>'+who+':</b> ':'')+txt.replace(/</g,'&lt;');log.appendChild(d);log.scrollTop=log.scrollHeight}
+function alive(){return players.filter(p=>p.alive)}
+function newGame(){
+ log.innerHTML='';history=[];
+ const roles=['мафия','мирный','мирный','мирный'].sort(()=>Math.random()-.5);
+ players=NAMES.map((n,i)=>({name:n,role:roles[i],alive:true}));
+ add('','Игра началась. Ты мирный житель. Среди 4 ботов один мафиози. Общайтесь, потом жми «Голосуем».','sys');
+ document.getElementById('st').textContent='Живы: '+(alive().length+1);
+}
+async function ask(p,prompt){
+ if(!key()){setKey();if(!key())return '...'}
+ const sys='Ты играешь в мафию в чате, твоё имя '+p.name+', твоя роль: '+p.role+'. '+(p.role==='мафия'?'Скрывай это и сбивай подозрения.':'Ищи мафию.')+' Живые: '+alive().map(x=>x.name).join(', ')+' и Игрок. Пиши коротко, одной-двумя фразами, по-русски.';
+ const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+MODEL+':generateContent?key='+key(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents:[{role:'user',parts:[{text:'Чат до этого:\n'+history.slice(-20).join('\n')+'\n\n'+prompt}]}]})});
+ const j=await r.json();
+ try{return j.candidates[0].content.parts[0].text.trim()}catch(e){return '(ошибка ключа или лимит)'}
+}
+async function botsTalk(){
+ for(const p of alive()){
+  const t=await ask(p,'Твоя реплика в чате.');
+  history.push(p.name+': '+t);add(p.name,t);
+ }
+}
+async function say(){
+ const v=document.getElementById('inp').value.trim();if(!v)return;
+ document.getElementById('inp').value='';
+ history.push('Игрок: '+v);add('Ты',v);
+ await botsTalk();
+}
+async function nextRound(){
+ const votes={};
+ for(const p of alive()){
+  const t=await ask(p,'Голосование. Назови одно имя того, кого казнить, только имя.');
+  const target=alive().find(x=>x.name!==p.name&&t.includes(x.name));
+  if(target){votes[target.name]=(votes[target.name]||0)+1;add('','Голос: '+p.name+' за '+target.name,'sys')}
+ }
+ const top=Object.entries(votes).sort((a,b)=>b[1]-a[1])[0];
+ if(top){
+  const v=players.find(p=>p.name===top[0]);v.alive=false;
+  add('','Казнён '+v.name+'. Он был: '+v.role+'.','sys');
+  if(v.role==='мафия'){add('','Победа! Мафия найдена.','sys');return}
+ }
+ if(alive().length<=2){add('','Мафия победила.','sys');return}
+ document.getElementById('st').textContent='Живы: '+(alive().length+1);
+ await botsTalk();
+}
+newGame();
+</script>
+</body>
+</html>
